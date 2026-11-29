@@ -57,7 +57,7 @@
         <p>필요한 서비스만 골라 쓰면 돼요. 대본 분석만 써도 되고, 사투리 연습만 해도 돼요. 결과는 앞으로 <strong>나의 대본 보관함</strong>에 함께 쌓여요.</p>
         <ul class="intro-soon">
           <li class="card"><h3>🎭 사투리 코치 <span class="badge-now">사용 가능</span></h3><p>사투리·현지 회화체 변환, AI 음성, 억양 악보, 음성인식 채점, 억양 그래프</p></li>
-          <li class="card"><h3>📖 대본 분석 스튜디오 <span class="badge-now">분석 사용 가능</span></h3><p>흐름 분석 → <span class="muted">곧:</span> 참고 이미지·영상 리서치 → 무드 이미지·짧은 영상 제작</p></li>
+          <li class="card"><h3>📖 대본 분석 스튜디오 <span class="badge-now">분석 사용 가능</span></h3><p>흐름 분석 · 상상 탐구(배우·감독용 질문, 콘티, 환경음, 글·그림 기록) → <span class="muted">곧:</span> 이미지·영상 생성 연결</p></li>
           <li class="card"><h3>📝 연기 노트 <span class="badge-now">사용 가능</span></h3><p>대본에 형광펜·밑줄·쉼 표시·메모를 하고 직접 그림을 그려요. 모르는 단어는 사전·이미지로 바로 찾아봐요</p></li>
           <li class="card"><h3>🗂 나의 대본 보관함 <span class="badge-now">사용 가능 (로그인)</span></h3><p>로그인하면 세 서비스의 기록이 내 계정에 남아요</p></li>
         </ul>
@@ -223,6 +223,7 @@
         <button class="tab" role="tab" id="tab-practice" aria-controls="panel-practice" aria-selected="false" tabindex="-1">② 연습</button>
         <button class="tab" role="tab" id="tab-listen" aria-controls="panel-listen" aria-selected="false" tabindex="-1">③ 듣고 따라하기</button>
         <button class="tab" role="tab" id="tab-analyze" aria-controls="panel-analyze" aria-selected="false" tabindex="-1">대본 분석</button>
+        <button class="tab" role="tab" id="tab-imagine" aria-controls="panel-imagine" aria-selected="false" tabindex="-1" hidden>상상 탐구</button>
         <button class="tab" role="tab" id="tab-note" aria-controls="panel-note" aria-selected="false" tabindex="-1" hidden>연기 노트</button>
       </div>
     </div>
@@ -485,6 +486,74 @@
       </div>
     </section>
 
+    <!-- ============ 상상 탐구 (INNER SCENE) — 대본 분석 스튜디오의 두 번째 탭 ============ -->
+    <section id="panel-imagine" class="panel" role="tabpanel" aria-labelledby="tab-imagine" hidden>
+      <div class="card">
+        <h2>상상 탐구</h2>
+        <p class="hint">AI가 배우 대신 상상하는 곳이 아니에요. 대본을 바탕으로 <b>스스로 더 많이 상상할 수 있도록</b> 탐구 주제·한 줄 질문·장면 설명·환경음을 건네요.
+          모든 내용은 직접 고치고, 지우고, 다른 해석으로 바꿀 수 있어요.</p>
+        <p id="imSource" class="notice notice-info small"></p>
+
+        <fieldset class="im-mode">
+          <legend class="block-label">누구를 위한 탐구인가요?</legend>
+          <label class="im-radio"><input type="radio" name="imMode" value="actor" checked> 🎭 배우 <span class="muted small">(인물의 경험·관계·감각)</span></label>
+          <label class="im-radio"><input type="radio" name="imMode" value="director"> 🎬 감독·연출 <span class="muted small">(관객의 경험·공간·리듬)</span></label>
+          <label class="im-radio"><input type="radio" name="imMode" value="collab"> 🤝 함께 <span class="muted small">(배우·감독 질문을 나눠서)</span></label>
+        </fieldset>
+
+        <label for="imCount" class="block-label">주제 개수</label>
+        <select id="imCount" class="text-input im-select">
+          <option value="3">3개 (짧게)</option>
+          <option value="5" selected>5개 (보통)</option>
+          <option value="7">7개 (깊게)</option>
+        </select>
+
+        <div class="actions">
+          <button id="imGen" class="btn btn-primary btn-lg" type="button">탐구 주제 만들기 (AI)</button>
+          <button id="imAdd" class="btn" type="button">+ 직접 주제 추가</button>
+        </div>
+        <p id="imReason" class="small muted" role="status" aria-live="polite"></p>
+        <p id="imProgress" class="progress" role="status" aria-live="polite" hidden></p>
+        <p id="imError" class="notice notice-error" role="alert" hidden></p>
+        <p class="notice notice-warn small">모든 결과는 <b>AI 추정이자 해석의 출발점</b>이에요. 정답이 아니고 원작 확인이 필요해요.
+          개인 기억을 묻는 질문은 언제든 건너뛰어도 되고, 이건 연기 준비 도구이지 심리 상담이 아니에요.</p>
+      </div>
+
+      <div id="imOverview" hidden></div>
+      <div id="imList"></div>
+      <div id="imFooter" class="card" hidden>
+        <div class="actions">
+          <button id="imPlayAll" class="btn btn-primary" type="button">▶ 상상 영상 미리보기 (전체)</button>
+          <button id="imClear" class="btn" type="button">모두 지우기</button>
+        </div>
+        <p class="small muted">상상 영상은 지금 <b>색과 움직임으로 만든 대체 화면 + 환경음 + 질문 글자</b>로 보여 줘요. 실제 이미지·영상 생성 서비스는 아직 연결되지 않았어요.</p>
+      </div>
+
+      <!-- 상상 영상 미리보기: 질문은 그림 위에 따로 얹은 글자(오버레이)예요 -->
+      <div id="imPlayer" class="im-player" role="dialog" aria-modal="true" aria-labelledby="imPlayerTitle" hidden>
+        <div class="im-player-box">
+          <div class="im-player-head">
+            <h2 id="imPlayerTitle" class="im-player-title"></h2>
+            <button id="imPClose" class="btn btn-sm" type="button" aria-label="미리보기 닫기">✕ 닫기</button>
+          </div>
+          <div class="im-stage">
+            <canvas id="imCanvas" width="1280" height="720" aria-hidden="true"></canvas>
+            <div id="imOverlay" class="im-overlay" aria-live="polite"></div>
+            <span class="im-stage-tag">대체 화면 · 이미지 생성 미연결 · AI 해석</span>
+          </div>
+          <p id="imPDesc" class="small im-pdesc"></p>
+          <div class="actions im-pctrl">
+            <button id="imPPrev" class="btn btn-sm" type="button">◀ 이전</button>
+            <button id="imPPause" class="btn btn-sm" type="button">⏸ 멈춤</button>
+            <button id="imPNext" class="btn btn-sm" type="button">다음 ▶</button>
+            <button id="imPMute" class="btn btn-sm" type="button">🔊 소리 끄기</button>
+            <label class="small">질문 보는 시간 <select id="imPSpeed"><option value="1">기본</option><option value="1.5">1.5배 길게</option><option value="2">2배 길게</option><option value="0">직접 넘기기</option></select></label>
+            <span id="imPClock" class="small muted"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ============ 연기 노트 ============ -->
     <section id="panel-note" class="panel" role="tabpanel" aria-labelledby="tab-note" hidden>
 
@@ -645,5 +714,7 @@
   <noscript><p class="notice notice-error wrap">이 앱은 JavaScript가 켜져 있어야 동작해요.</p></noscript>
   <script src="/vendor/supabase-2.119.2.js"></script>
   <script src="app.js"></script>
+  <script src="ambient.js"></script>
+  <script src="imagine.js"></script>
 </body>
 </html>

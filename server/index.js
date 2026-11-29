@@ -9,6 +9,7 @@ import { claudeConvert, MODEL, UserError, aiDownNow } from "./claude.js";
 import { openaiConvert, openaiSpeech, OPENAI_MODEL } from "./openai.js";
 import { prosodyFor } from "./prosody.js";
 import { analyzeScript } from "./analyze.js";
+import { imagine, trimAnalysis } from "./imagine.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_CHARS = 3000;
@@ -43,6 +44,7 @@ const LIMITS = {
   convert: { perHour: Number(process.env.RATE_PER_HOUR) || 10, perDay: Number(process.env.DAILY_LIMIT) || 100, label: "변환" },
   prosody: { perHour: Number(process.env.PROSODY_PER_HOUR) || 10, perDay: Number(process.env.PROSODY_DAILY) || 100, label: "억양 표시" },
   analyze: { perHour: Number(process.env.ANALYZE_PER_HOUR) || 5, perDay: Number(process.env.ANALYZE_DAILY) || 50, label: "대본 분석" },
+  imagine: { perHour: Number(process.env.IMAGINE_PER_HOUR) || 10, perDay: Number(process.env.IMAGINE_DAILY) || 100, label: "상상 탐구" },
   tts: { perHour: Number(process.env.TTS_PER_HOUR) || 40, perDay: Number(process.env.TTS_DAILY) || 400, label: "AI 음성 재생" },
 };
 const hits = new Map(); // "기능:ip" -> [요청 시각들]
@@ -191,6 +193,34 @@ app.post("/api/analyze", async (req, res) => {
     if (err instanceof UserError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     console.error("[분석 오류]", err?.name, err?.message);
     res.status(500).json({ error: "대본 분석 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요." });
+  }
+});
+
+// 6-2) 상상 탐구 (INNER SCENE) — 탐구 주제 / 다른 해석 / 콘티. 대본은 저장하지 않아요
+app.post("/api/imagine", async (req, res) => {
+  try {
+    const { task, text, role, mode, analysis, count, module } = req.body || {};
+    if (!["modules", "alternative", "storyboard"].includes(task)) return res.status(400).json({ error: "알 수 없는 요청이에요." });
+    if (typeof text !== "string" || !text.trim()) return res.status(400).json({ error: "먼저 대본 분석 탭에 대본을 넣어 주세요." });
+    if (text.length > MAX_SCRIPT) return res.status(400).json({ error: `대본이 너무 깁니다. ${MAX_SCRIPT.toLocaleString()}자 이하로 나눠서 넣어 주세요.` });
+    if (task !== "modules" && (!module || typeof module !== "object")) return res.status(400).json({ error: "탐구 주제를 먼저 골라 주세요." });
+    const who = provider();
+    if (!who) return res.status(503).json({ error: "AI로 탐구 주제를 만들려면 AI 키가 필요해요. 지금은 '직접 주제 추가'로 만들 수 있어요." });
+    const blocked = checkLimit(req.ip || "unknown", "imagine");
+    if (blocked) return res.status(429).json({ error: blocked });
+    const input = {
+      text,
+      role: typeof role === "string" ? role.trim().slice(0, 40) : "",
+      mode: ["actor", "director", "collab"].includes(mode) ? mode : "actor",
+      count: Math.max(1, Math.min(8, Math.round(Number(count) || 4))),
+      analysis: trimAnalysis(analysis),
+      module,
+    };
+    res.json(await imagine(task, input, who));
+  } catch (err) {
+    if (err instanceof UserError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    console.error("[상상 탐구 오류]", err?.name, err?.message);
+    res.status(500).json({ error: "상상 탐구를 만드는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요." });
   }
 });
 

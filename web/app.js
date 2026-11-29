@@ -428,7 +428,7 @@ function loadSaved() {
 var ROOM_KEY = 'dialectCoach.room';
 var ROOMS = {
   dialect: { name: '사투리 코치', tabs: ['convert', 'practice', 'listen'], other: 'analyze' },
-  analyze: { name: '대본 분석 스튜디오', tabs: ['analyze'], other: 'dialect' },
+  analyze: { name: '대본 분석 스튜디오', tabs: ['analyze', 'imagine'], other: 'dialect' },
   note: { name: '연기 노트', tabs: ['note'], other: 'dialect' }
 };
 var currentRoom = 'dialect';
@@ -616,12 +616,13 @@ function initIntro() {
 }
 
 /* ---------- 탭 ---------- */
-var TAB_IDS = ['convert', 'practice', 'listen', 'analyze', 'note'];
+var TAB_IDS = ['convert', 'practice', 'listen', 'analyze', 'imagine', 'note'];
 
 function selectTab(name, focus) {
   stopListening();
   stopSpeaking();
   cancelRecording();
+  if (window.Imagine) window.Imagine.onHide(name); // 상상 탐구 탭을 떠나면 환경음·미리보기를 멈춰요
   TAB_IDS.forEach(function (id) {
     var on = id === name;
     var tab = $('tab-' + id);
@@ -632,6 +633,7 @@ function selectTab(name, focus) {
   });
   if (name === 'practice') renderPractice();
   if (name === 'listen') renderListen();
+  if (name === 'imagine' && window.Imagine) window.Imagine.onShow();
 }
 
 function initTabs() {
@@ -3273,7 +3275,7 @@ function applyLinkParams() {
    ===================================================================== */
 var authClient = null;   // supabase 클라이언트 (설정이 없으면 null)
 var authUser = null;     // 로그인한 사람 { id, email } (로그아웃 상태면 null)
-var SESSION_KEYS = ['dialectCoach.v1', 'dialectCoach.analysis.v1', 'dialectCoach.note.v1', 'dialectCoach.prosody.v1'];
+var SESSION_KEYS = ['dialectCoach.v1', 'dialectCoach.analysis.v1', 'dialectCoach.note.v1', 'dialectCoach.prosody.v1', 'dialectCoach.imagine.v1'];
 // 서비스마다 "지금 열어 둔 기록" (같은 기록을 다시 저장하면 덮어쓰기 위해)
 var vaultCur = { dialect: { id: null, title: '' }, analyze: { id: null, title: '' }, note: { id: null, title: '' } };
 var vaultListOpen = false;
@@ -3392,6 +3394,7 @@ function resetAllScreens() {
   $('anText').value = ''; $('anRole').value = '';
   renderAnalysis();
   anUpdateButton();
+  if (window.Imagine) window.Imagine.reset();
   // 연기 노트
   note = { text: '', marks: [], strokes: [], sketchStrokes: [], stageGuide: false };
   ntLines = []; ntHistory = [];
@@ -3487,11 +3490,13 @@ function vaultCollect(service) {
     return { ok: true, title: firstChars(c.original, 20) + (c.name ? ' · ' + c.name : ''), data: { conversion: c } };
   }
   if (service === 'analyze') {
-    if (!anData) return { ok: false, msg: '저장할 분석 결과가 아직 없어요. 먼저 분석을 해 주세요.' };
+    // 상상 탐구(같은 스튜디오의 두 번째 탭) 내용도 같은 기록에 함께 저장해요
+    var im = window.Imagine ? window.Imagine.collect() : null;
+    if (!anData && !im) return { ok: false, msg: '저장할 분석 결과나 상상 탐구가 아직 없어요.' };
     return {
       ok: true,
-      title: anData.title_guess || firstChars($('anText').value, 20) || '대본 분석',
-      data: { text: $('anText').value, role: $('anRole').value, result: anData }
+      title: (anData && anData.title_guess) || (im && im.title) || firstChars($('anText').value, 20) || '대본 분석',
+      data: { text: $('anText').value, role: $('anRole').value, result: anData, imagine: im }
     };
   }
   if (!noteHasText()) return { ok: false, msg: '저장할 노트가 아직 없어요. 먼저 노트를 만들어 주세요.' };
@@ -3518,11 +3523,13 @@ function vaultApply(service, d) {
     saveState();
     selectTab('convert', false);
   } else if (service === 'analyze') {
-    if (!d.result || !Array.isArray(d.result.scenes)) throw new Error('bad data');
+    var hasAn = d.result && Array.isArray(d.result.scenes);
+    if (!hasAn && !d.imagine) throw new Error('bad data');
     $('anText').value = typeof d.text === 'string' ? d.text.slice(0, AN_MAX) : '';
     $('anRole').value = typeof d.role === 'string' ? d.role.slice(0, 40) : '';
-    anData = normalizeAnalysis(d.result);
+    anData = hasAn ? normalizeAnalysis(d.result) : null;
     renderAnalysis();
+    if (window.Imagine) window.Imagine.apply(d.imagine || null);
     anUpdateButton();
     anSave();
   } else {
