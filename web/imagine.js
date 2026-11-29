@@ -413,7 +413,7 @@
      · 이미지·영상 생성 서비스가 연결되지 않아 "대체 화면"임을 항상 표시해요
      · 흐름: 관찰(글자 없이 바라보기) → 질문(오버레이) → 생각할 시간
      ===================================================================== */
-  var P = { list: [], i: 0, t0: 0, paused: false, pauseAt: 0, raf: 0, muted: false, lastFocus: null };
+  var P = { list: [], i: 0, t0: 0, paused: false, pauseAt: 0, raf: 0, muted: false, lastFocus: null, rec: null };
   var OBSERVE = 4;   // 질문 전에 그림만 보는 시간(초)
   function hex(h) { var n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
   function rgba(c, a) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
@@ -485,8 +485,9 @@
     var m = P.list[P.i], t = (P.paused ? P.pauseAt : performance.now() - P.t0) / 1000, d = durOf(m);
     drawCard(m, t);
     setOverlay(m, t >= OBSERVE);
+    if (P.rec) recFrame(m, t);
     $('imPClock').textContent = t < OBSERVE ? '먼저 그림만 바라봐요… ' + Math.ceil(OBSERVE - t) + '초' : (d === Infinity ? '생각할 시간 — 준비되면 「다음」' : '생각할 시간 ' + Math.max(0, Math.ceil(d - t)) + '초');
-    if (!P.paused && t >= d) { if (P.i < P.list.length - 1) showModule(P.i + 1); else { P.paused = true; P.pauseAt = d * 1000; $('imPPause').textContent = '▶ 다시 보기'; $('imPClock').textContent = '끝났어요. 「내 기록」에 떠오른 것을 적어 보세요.'; if (window.Ambient) window.Ambient.stop(); return; } }
+    if (!P.paused && t >= d) { if (P.i < P.list.length - 1) showModule(P.i + 1); else { if (P.rec) { recFinish(); } P.paused = true; P.pauseAt = d * 1000; $('imPPause').textContent = '▶ 다시 보기'; $('imPClock').textContent = '끝났어요. 「내 기록」에 떠오른 것을 적어 보세요.'; if (window.Ambient) window.Ambient.stop(); return; } }
     P.raf = requestAnimationFrame(loop);
   }
   function openPlayer(list) {
@@ -501,13 +502,85 @@
   }
   function closePlayer() {
     if ($('imPlayer').hidden) return;
+    if (P.rec) recCancel();
     cancelAnimationFrame(P.raf); show($('imPlayer'), false); document.body.classList.remove('im-modal-open');
     if (window.Ambient) window.Ambient.stop();
     if (P.lastFocus && P.lastFocus.focus) P.lastFocus.focus();
   }
+  /* ---------- 영상 파일로 저장: 그림 + 질문 글자(합성할 때 얹음) + 환경음을 실시간으로 녹화 ---------- */
+  var recCv = null;
+  function wrapLines(g, text, maxW) {
+    var out = [], cur = '';
+    Array.from(text).forEach(function (ch) { if (g.measureText(cur + ch).width > maxW && cur) { out.push(cur); cur = ch.trim() ? ch : ''; } else cur += ch; });
+    if (cur) out.push(cur); return out.slice(0, 3);
+  }
+  function recFrame(m, t) {
+    var src = $('imCanvas'), g = recCv.getContext('2d'), W = recCv.width, H = recCv.height;
+    g.drawImage(src, 0, 0, W, H);
+    g.save(); g.font = '15px sans-serif'; var tag = '대체 화면 · 이미지 생성 미연결 · AI 해석, 정답 아님', tw = g.measureText(tag).width + 20;
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(12, 12, tw, 26); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(tag, 22, 25); g.restore();
+    var a = Math.max(0, Math.min(1, (t - OBSERVE) / 0.8));
+    if (a > 0 && m.primary_question.trim()) {
+      g.save(); g.globalAlpha = a;
+      g.font = '500 38px "Noto Serif KR", "Batang", serif';
+      var lines = wrapLines(g, m.primary_question, W * 0.92 - 72), bh = 70 + lines.length * 50, bx = W * 0.04, by = H * 0.95 - bh;
+      g.fillStyle = 'rgba(20,16,12,.80)'; g.beginPath(); if (g.roundRect) g.roundRect(bx, by, W * 0.92, bh, 14); else g.rect(bx, by, W * 0.92, bh); g.fill();
+      g.textBaseline = 'top'; g.fillStyle = '#f6d38a'; g.font = '700 22px sans-serif'; g.fillText(m.audience === 'director' ? '감독에게' : '배우에게', bx + 36, by + 20);
+      g.fillStyle = '#fffaf0'; g.font = '500 38px "Noto Serif KR", "Batang", serif';
+      lines.forEach(function (ln, k) { g.fillText(ln, bx + 36, by + 56 + k * 50); });
+      g.restore();
+    }
+  }
+  function recLock(on) {
+    ['imPPrev', 'imPNext', 'imPPause', 'imPMute', 'imPSpeed', 'imPRec'].forEach(function (id) { $(id).disabled = on; });
+    $('imPClose').textContent = on ? '✕ 저장 취소하고 닫기' : '✕ 닫기';
+  }
+  function recStart() {
+    if (P.rec) return;
+    var tmp = document.createElement('canvas');
+    if (!tmp.captureStream || !window.MediaRecorder) { $('imPRecStatus').textContent = '이 브라우저는 영상 저장을 지원하지 않아요. Chrome에서 열어 주세요.'; return; }
+    if (speed() === 0) { $('imPSpeed').value = '1'; showToast('저장할 때는 「직접 넘기기」 대신 기본 시간으로 자동으로 넘어가요.'); }
+    recCv = document.createElement('canvas'); recCv.width = 1280; recCv.height = 720;
+    var stream = recCv.captureStream(30), withSound = false;
+    if (!P.muted && window.Ambient && window.Ambient.stream) {
+      var as = window.Ambient.stream();
+      if (as) { as.getAudioTracks().forEach(function (tr) { stream.addTrack(tr); }); withSound = true; }
+    }
+    var types = withSound ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'] : ['video/webm;codecs=vp9', 'video/webm'];
+    var mt = types.filter(function (x) { return !MediaRecorder.isTypeSupported || MediaRecorder.isTypeSupported(x); })[0] || 'video/webm';
+    var mr;
+    try { mr = new MediaRecorder(stream, { mimeType: mt, videoBitsPerSecond: 6000000 }); }
+    catch (e) { $('imPRecStatus').textContent = '녹화를 시작하지 못했어요.'; return; }
+    var rec = { mr: mr, chunks: [], cancel: false, sound: withSound };
+    P.rec = rec;
+    mr.ondataavailable = function (e) { if (e.data && e.data.size) rec.chunks.push(e.data); };   // 멈춘 뒤 마지막 조각도 받아요
+    var total = P.list.reduce(function (s, m) { return s + durOf(m); }, 0);
+    $('imPDl').innerHTML = '';
+    $('imPRecStatus').textContent = '녹화 중… 약 ' + Math.round(total) + '초 걸려요. 이 탭을 닫거나 다른 탭으로 옮기지 마세요.';
+    recLock(true);
+    P.paused = false; $('imPPause').textContent = '⏸ 멈춤';
+    showModule(0);
+    mr.start(1000);
+    cancelAnimationFrame(P.raf); P.raf = requestAnimationFrame(loop);
+  }
+  function recFinish() {
+    var r = P.rec; if (!r) return; P.rec = null;
+    r.mr.onstop = function () {
+      recLock(false);
+      if (r.cancel) { $('imPRecStatus').textContent = '저장을 취소했어요.'; return; }
+      var url = URL.createObjectURL(new Blob(r.chunks, { type: 'video/webm' }));
+      var name = '상상탐구-' + new Date().toISOString().slice(0, 10) + '.webm';
+      var a = el('a', 'btn btn-sm btn-primary', '⬇ ' + name + ' 내려받기'); a.href = url; a.download = name;
+      $('imPDl').innerHTML = ''; $('imPDl').appendChild(a);
+      $('imPRecStatus').textContent = '저장 준비 완료' + (r.sound ? '(환경음 포함)' : '(소리 없음)') + '! 버튼을 눌러 내려받으세요.';
+    };
+    setTimeout(function () { try { r.mr.stop(); } catch (e) { recLock(false); } }, 300);
+  }
+  function recCancel() { if (P.rec) { P.rec.cancel = true; recFinish(); } }
   function updatePlayTitle() { /* 미리보기 중 제목을 고치면 다음 주제부터 반영돼요 */ }
   function initPlayer() {
     $('imPClose').addEventListener('click', closePlayer);
+    $('imPRec').addEventListener('click', recStart);
     $('imPPrev').addEventListener('click', function () { showModule(P.i - 1); P.paused = false; $('imPPause').textContent = '⏸ 멈춤'; cancelAnimationFrame(P.raf); P.raf = requestAnimationFrame(loop); });
     $('imPNext').addEventListener('click', function () {
       if (P.i >= P.list.length - 1) { closePlayer(); return; }

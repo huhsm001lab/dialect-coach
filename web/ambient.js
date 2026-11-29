@@ -82,6 +82,12 @@
     cur = { gain: g, nodes: r.nodes, timers: r.timers, name: name };
     return true;
   }
+  var recDest = null;
+  function stream() {                                // 영상 저장 때 환경음을 함께 녹음하는 출구
+    if (!ready() || !ac.createMediaStreamDestination) return null;
+    if (!recDest) { recDest = ac.createMediaStreamDestination(); master.connect(recDest); }
+    return recDest.stream;
+  }
   function setVolume(v) { vol = Math.max(0, Math.min(1, v)); if (master) master.gain.value = vol; }
-  window.Ambient = { NAMES: NAMES, LABELS: LABELS, play: play, stop: stop, setVolume: setVolume, current: function () { return cur && cur.name; } };
+  window.Ambient = { NAMES: NAMES, LABELS: LABELS, play: play, stop: stop, setVolume: setVolume, stream: stream, current: function () { return cur && cur.name; } };
 })();
