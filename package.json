@@ -1,7 +1,7 @@
 {
   "name": "dialect-coach",
   "version": "0.1.0",
-  "description": "사투리 코치 - 표준어 독백을 지역 사투리로 바꿔주는 로컬 웹 앱",
+  "description": "배우의 저장소 - 배우·연기 전공생을 위한 사투리 코치·대본 분석·상상 탐구·연기 노트 웹서비스",
   "type": "module",
   "private": true,
   "scripts": {
